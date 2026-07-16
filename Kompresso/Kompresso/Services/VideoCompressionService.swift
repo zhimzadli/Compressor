@@ -42,20 +42,35 @@ class VideoCompressionService {
         let compressedSize: Int64?
     }
     
+    private var currentExportSession: AVAssetExportSession?
+    private var progressObserver: NSKeyValueObservation?
+    
     func compressVideo(
         url: URL,
         quality: CompressionQuality,
         progressHandler: @escaping (CompressionProgress) -> Void,
         completionHandler: @escaping (Result<URL, Error>) -> Void
     ) {
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        Task(priority: .userInitiated) { [weak self] in
             guard let self = self else { return }
             
             do {
                 let asset = AVAsset(url: url)
-                let tracks = try await asset.loadTracks(withMediaType: .video)
                 
-                guard let videoTrack = tracks.first else {
+                // Load all required properties in parallel for better performance
+                async let videoTracksTask = asset.loadTracks(withMediaType: .video)
+                async let audioTracksTask = asset.loadTracks(withMediaType: .audio)
+                async let durationTask = asset.load(.duration)
+                async let metadataTask = asset.load(.metadata)
+                
+                let (videoTracks, audioTracks, duration, metadata) = try await (
+                    videoTracksTask,
+                    audioTracksTask,
+                    durationTask,
+                    metadataTask
+                )
+                
+                guard let videoTrack = videoTracks.first else {
                     throw NSError(domain: "Kompresso", code: -1, userInfo: [NSLocalizedDescriptionKey: "No video track found"])
                 }
                 
@@ -65,8 +80,10 @@ class VideoCompressionService {
                 let transform = try await videoTrack.load(.transform)
                 
                 // Calculate target bitrate
-                let duration = try await asset.load(.duration)
                 let durationSeconds = CMTimeGetSeconds(duration)
+                guard durationSeconds > 0 else {
+                    throw NSError(domain: "Kompresso", code: -6, userInfo: [NSLocalizedDescriptionKey: "Invalid video duration"])
+                }
                 let originalBitrate = Float(originalSize) * 8 / Float(durationSeconds)
                 let targetBitrate = originalBitrate * quality.bitrateMultiplier
                 
@@ -90,7 +107,6 @@ class VideoCompressionService {
                 compositionVideoTrack?.preferredTransform = transform
                 
                 // Add audio track if exists
-                let audioTracks = try await asset.loadTracks(withMediaType: .audio)
                 if let audioTrack = audioTracks.first {
                     try compositionAudioTrack?.insertTimeRange(
                         CMTimeRange(start: .zero, duration: duration),
@@ -100,13 +116,14 @@ class VideoCompressionService {
                 }
                 
                 // Preserve metadata
-                let metadata = try await asset.load(.metadata)
                 composition.metadata = metadata
                 
-                // Configure export session
-                guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+                // Configure export session with appropriate preset
+                guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetMediumQuality) else {
                     throw NSError(domain: "Kompresso", code: -2, userInfo: [NSLocalizedDescriptionKey: "Failed to create export session"])
                 }
+                
+                self.currentExportSession = exportSession
                 
                 // Create output URL
                 let outputDirectory = FileManager.default.temporaryDirectory
@@ -130,6 +147,7 @@ class VideoCompressionService {
                 let audioSettings: [String: Any] = [
                     AVFormatIDKey: kAudioFormatMPEG4AAC,
                     AVEncoderBitRateKey: NSNumber(value: Int(targetBitrate * 0.2)),
+                    AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
                     AVNumberOfChannelsKey: 2,
                     AVSampleRateKey: 44100
                 ]
@@ -137,29 +155,26 @@ class VideoCompressionService {
                 exportSession.videoSettings = videoSettings
                 exportSession.audioSettings = audioSettings
                 
-                // Export with progress tracking
-                let operation = BlockOperation()
-                
-                while exportSession.status == .exporting {
-                    if operation.isCancelled { break }
+                // Observe progress using KVO for efficient updates
+                self.progressObserver = exportSession.observe(\.progress, options: [.new]) { [weak self] session, change in
+                    guard let self = self,
+                          let newProgress = change.newValue as? Double else { return }
                     
-                    let progress = Double(exportSession.progress)
                     let currentSize = try? self.getFileSize(url: outputURL)
                     
-                    DispatchQueue.main.async {
-                        progressHandler(CompressionProgress(
-                            progress: progress,
-                            estimatedSize: Int64(Float(originalSize) * (1 - progress * (1 - quality.bitrateMultiplier))),
-                            originalSize: originalSize,
-                            compressedSize: currentSize
-                        ))
-                    }
-                    
-                    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+                    progressHandler(CompressionProgress(
+                        progress: newProgress,
+                        estimatedSize: Int64(Float(originalSize) * (1 - newProgress * (1 - quality.bitrateMultiplier))),
+                        originalSize: originalSize,
+                        compressedSize: currentSize
+                    ))
                 }
                 
-                exportSession.exportAsynchronously {
+                exportSession.exportAsynchronously { [weak self] in
                     DispatchQueue.main.async {
+                        self?.progressObserver?.invalidate()
+                        self?.currentExportSession = nil
+                        
                         switch exportSession.status {
                         case .completed:
                             completionHandler(.success(outputURL))
@@ -179,6 +194,12 @@ class VideoCompressionService {
                 }
             }
         }
+    }
+    
+    func cancelCompression() {
+        progressObserver?.invalidate()
+        currentExportSession?.cancelExport()
+        currentExportSession = nil
     }
     
     private func getFileSize(url: URL) throws -> Int64 {
