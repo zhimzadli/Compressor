@@ -1,4 +1,4 @@
-# Kompresso
+# Kompresso - iOS Video Compression App
 
 A fully native video compression app for iOS that uses Apple's optimized AVFoundation framework.
 
@@ -22,10 +22,23 @@ A fully native video compression app for iOS that uses Apple's optimized AVFound
 
 ## Installation
 
+### Option 1: Build from Source
+
 1. Clone the repository
 2. Open `Kompresso.xcodeproj` in Xcode
 3. Select your development team in the project settings
 4. Build and run on your device or simulator
+
+### Option 2: Build IPA File
+
+```bash
+cd /workspace/Kompresso
+./build_ipa.sh
+```
+
+The IPA file will be created in the `ipa/` directory.
+
+**Note**: You'll need a valid Apple Developer account and provisioning profile to install on a physical device.
 
 ## Project Structure
 
@@ -67,6 +80,67 @@ Kompresso/
 - Implements Photos framework for library access
 - Supports document types: `.video`, `.mpeg4Movie`, `.quickTimeMovie`
 
+## Security
+
+See [SECURITY_ASSESSMENT.md](SECURITY_ASSESSMENT.md) for detailed security analysis and recommendations.
+
+### Key Security Features
+
+✅ No third-party dependencies (reduces supply chain attack surface)
+✅ 100% local processing (no data leaves device)
+✅ Proper permission requests for photo library access
+✅ Security-scoped resource handling for file access
+✅ No hardcoded secrets or API keys
+✅ Modern Swift concurrency patterns
+
+### Known Issues
+
+See SECURITY_ASSESSMENT.md for details on:
+- Temporary file handling improvements needed
+- Input validation enhancements recommended
+- Error handling improvements suggested
+
+## Building IPA for Distribution
+
+### Prerequisites
+
+1. macOS with Xcode installed
+2. Apple Developer account
+3. Valid provisioning profile
+
+### Steps
+
+1. Run the build script:
+   ```bash
+   ./build_ipa.sh
+   ```
+
+2. The IPA will be located at `ipa/Kompresso.ipa`
+
+3. Install using one of these methods:
+   - **Xcode Organizer**: Window > Organizer > Archives > Distribute App
+   - **Apple Configurator 2**: Drag and drop IPA onto connected device
+   - **Command line**: 
+     ```bash
+     xcrun devicectl device install app --device <device-id> --app ipa/Kompresso.ipa
+     ```
+
+## Compression Quality Options
+
+| Quality | Bitrate Multiplier | Description |
+|---------|-------------------|-------------|
+| Low     | 0.3               | Smallest file size, lower quality |
+| Medium  | 0.5               | Balanced size and quality (default) |
+| High    | 0.7               | Larger file size, best quality |
+
 ## License
 
 MIT License - See LICENSE file for details
+
+## Contributing
+
+Contributions are welcome! Please feel free to submit a Pull Request.
+
+## Support
+
+For issues and feature requests, please open an issue on GitHub.
