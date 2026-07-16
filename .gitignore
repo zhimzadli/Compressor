@@ -1,0 +1,38 @@
+```
+# Xcode project files
+*.xcodeproj/
+*.xcworkspace/
+*.xcuserstate
+project.xcworkspace/
+xcuserdata/
+
+# Build artifacts
+build/
+DerivedData/
+*.app
+*.ipa
+*.dSYM
+
+# Swift Package Manager
+.swiftpm/
+
+# Temporary files
+*.tmp
+*.log
+.DS_Store
+
+# Environment
+.env
+.env.local
+*.env.*
+
+# IDE specific
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Dependencies
+Pods/
+Carthage/
+```
